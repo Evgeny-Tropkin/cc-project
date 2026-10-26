@@ -35,7 +35,7 @@ body {
   position: absolute;
   z-index: 1000;
   top: 12px;
-  left: 12px;
+  right: 12px;
   padding: 8px 12px;
   border-radius: 4px;
   background: rgb(255 255 255 / 92%);
