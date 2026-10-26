@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap } from "leaflet";
+import { DEMO_VESSELS } from "./demo-vessels";
 import { MAP_CONFIG } from "./map-config";
 
 export default function SeaMap() {
@@ -26,6 +27,22 @@ export default function SeaMap() {
         attribution: MAP_CONFIG.attribution,
       }).addTo(map);
 
+      for (const vessel of DEMO_VESSELS) {
+        const hasCourse = vessel.courseDeg !== null;
+        const icon = L.divIcon({
+          className: "vessel-marker",
+          html: hasCourse
+            ? `<span class="vessel-icon vessel-icon--course" style="transform: rotate(${vessel.courseDeg}deg)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 21 22 12 17 3 22 12 1Z" /></svg></span>`
+            : '<span class="vessel-icon vessel-icon--neutral" aria-hidden="true"></span>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        });
+        const marker = L.marker([vessel.lat, vessel.lon], { icon }).addTo(map);
+        const element = marker.getElement();
+        element?.setAttribute("data-vessel-id", vessel.id);
+        element?.setAttribute("data-icon", hasCourse ? "course" : "neutral");
+      }
+
       const resizeObserver = new ResizeObserver(() => {
         map?.invalidateSize({ pan: false });
       });
@@ -41,5 +58,10 @@ export default function SeaMap() {
     };
   }, []);
 
-  return <div ref={containerRef} className="sea-map" aria-label="Карта пролива Дувр" />;
+  return (
+    <div className="map-shell">
+      <div ref={containerRef} className="sea-map" aria-label="Карта пролива Дувр" />
+      <div className="data-source">Демонстрационные данные</div>
+    </div>
+  );
 }
