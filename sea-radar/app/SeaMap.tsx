@@ -41,6 +41,13 @@ export default function SeaMap() {
         const element = marker.getElement();
         element?.setAttribute("data-vessel-id", vessel.id);
         element?.setAttribute("data-icon", hasCourse ? "course" : "neutral");
+
+        const tooltip = document.createElement("div");
+        tooltip.className = "vessel-tooltip";
+        tooltip.dataset.vesselId = vessel.id;
+        tooltip.dataset.icon = hasCourse ? "course" : "neutral";
+        tooltip.textContent = `${vessel.id} · ${hasCourse ? "course" : "neutral"}`;
+        marker.bindTooltip(tooltip, { direction: "top", offset: [0, -12] });
       }
 
       const resizeObserver = new ResizeObserver(() => {
