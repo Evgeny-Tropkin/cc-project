@@ -22,6 +22,10 @@ lerna-debug.log*
 # Deployment platforms
 .vercel/
 
+# Playwright
+sea-radar/test-results/
+sea-radar/playwright-report/
+
 # TypeScript
 *.tsbuildinfo
 
