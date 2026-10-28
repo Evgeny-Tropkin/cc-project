@@ -1,12 +1,29 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap } from "leaflet";
 import { DEMO_VESSELS } from "./demo-vessels";
 import { MAP_CONFIG } from "./map-config";
+import type { Vessel } from "./vessel";
+
+function formatSpeed(speed: number | null): string {
+  return speed === null ? "Нет данных" : `${Number(speed.toFixed(1))} уз`;
+}
+
+function formatCourse(course: number | null): string {
+  return course === null ? "Нет данных" : `${Math.round(course) % 360}°`;
+}
+
+function formatTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime())
+    ? "Нет данных"
+    : `${date.toISOString().slice(11, 19)} UTC`;
+}
 
 export default function SeaMap() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [selectedVessel, setSelectedVessel] = useState<Vessel | null>(null);
 
   useEffect(() => {
     let map: LeafletMap | undefined;
@@ -38,6 +55,7 @@ export default function SeaMap() {
           iconAnchor: [16, 16],
         });
         const marker = L.marker([vessel.lat, vessel.lon], { icon }).addTo(map);
+        marker.on("click", () => setSelectedVessel(vessel));
         const element = marker.getElement();
         element?.setAttribute("data-vessel-id", vessel.id);
         element?.setAttribute("data-icon", hasCourse ? "course" : "neutral");
@@ -68,7 +86,22 @@ export default function SeaMap() {
   return (
     <div className="map-shell">
       <div ref={containerRef} className="sea-map" aria-label="Карта пролива Дувр" />
-      <div className="data-source">Демонстрационные данные</div>
+      <div className="map-panel">
+        <div className="data-source">Демонстрационные данные</div>
+        {selectedVessel && (
+          <section className="vessel-card" aria-label="Данные судна">
+            <div><span>Идентификатор:</span> {selectedVessel.id}</div>
+            <div><span>Название:</span> {selectedVessel.name ?? "Нет данных"}</div>
+            <div>
+              <span>Координаты:</span> {selectedVessel.lat.toFixed(5)}, {selectedVessel.lon.toFixed(5)}
+            </div>
+            <div><span>Скорость:</span> {formatSpeed(selectedVessel.speedKnots)}</div>
+            <div><span>Курс:</span> {formatCourse(selectedVessel.courseDeg)}</div>
+            <div><span>Время:</span> {formatTime(selectedVessel.timestamp)}</div>
+            <div><span>Источник:</span> {selectedVessel.source === "demo" ? "Демонстрационные данные" : "AIS Stream"}</div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
