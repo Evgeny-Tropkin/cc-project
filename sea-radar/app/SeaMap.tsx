@@ -136,7 +136,7 @@ export default function SeaMap() {
             lat: currentPoint[0],
             lon: currentPoint[1],
             courseDeg: isLastPoint
-              ? null
+              ? getCourse(route[movingVessel.routeIndex - 1], currentPoint)
               : getCourse(currentPoint, route[movingVessel.routeIndex + 1]),
             speedKnots: isLastPoint ? 0 : movingVessel.vessel.speedKnots,
             timestamp,
