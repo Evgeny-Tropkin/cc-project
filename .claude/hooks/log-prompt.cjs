@@ -1,4 +1,4 @@
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
@@ -33,8 +33,10 @@ async function main() {
     base_commit: headResult.status === 0 ? headResult.stdout.trim() : null,
   };
 
+  const logDirectory = path.join(root, 'logs');
+  mkdirSync(logDirectory, { recursive: true });
   appendFileSync(
-    path.join(root, 'desc', 'agent-history.jsonl'),
+    path.join(logDirectory, 'agent-history.jsonl'),
     `${JSON.stringify(entry)}\n`,
     'utf8',
   );
