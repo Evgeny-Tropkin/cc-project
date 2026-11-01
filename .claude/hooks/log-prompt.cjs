@@ -8,6 +8,17 @@ async function main() {
   for await (const chunk of process.stdin) input += chunk;
 
   const event = JSON.parse(input);
+  const prompt = event.prompt || '';
+
+  // Subagent hand-backs can arrive as prompt events; they are not user requests.
+  if (
+    /<agent-message\b/i.test(prompt) ||
+    /\[Subagent hand-back\]/i.test(prompt) ||
+    /Another Claude session sent a message:/i.test(prompt)
+  ) {
+    return;
+  }
+
   const cwd = event.cwd || process.cwd();
   const rootResult = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
     encoding: 'utf8',
