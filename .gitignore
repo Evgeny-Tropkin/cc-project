@@ -34,3 +34,4 @@ sea-radar/playwright-report/
 Thumbs.db
 .vscode/
 .idea/
+logs/
