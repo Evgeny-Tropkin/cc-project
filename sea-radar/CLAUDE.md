@@ -23,11 +23,13 @@ Run commands from this directory (`sea-radar`):
 
 Playwright Test is the only test runner; do not add another test framework.
 
-## Current scope: Sprint 01 / Release R1
+## Current scope: Sprint 02 / Release R2
 
-Implement only US-01…US-04 (backlog B-01…B-07): the Dover Strait map, three moving demonstration vessels, vessel selection, and vessel details. Use the bounds, initial view, vessel model, display formats, and movement behavior specified in `../desc/SPRINT-01.md`.
+Implement US-05…US-08 as specified in `../desc/SPRINT-02.md`. Sprint 01 functionality remains in force: the Dover Strait map, three moving demonstration vessels, vessel selection, and vessel details. Add server-side AISStream snapshot collection and the UI for requesting and displaying the latest attempt's result.
 
-Do not implement real AIS data, server/API scaffolding, a real-data button, or features from later sprints. Keep the app local to the instructor's computer; do not expose it externally. Demonstration mode must work without an AIS key or data connection. Motion is visual/manual verification in this sprint; do not imply the Playwright selection tests verify movement.
+Follow the Sprint 02 contract for the AISStream WebSocket, server-only `AISSTREAM_API_KEY`, `GET /api/snapshot`, message transformation and validation, bounded collection (15 seconds, up to 100 unique vessels), error handling, and exact UI states and text. Keep the API key out of client code, responses, logs, terminal output, screenshots, and delivered files. Never ask the user to paste the key into chat or inspect secret-bearing environment files. `.env.example` may contain only the blank `AISSTREAM_API_KEY=` entry; `.env.local` must remain ignored by Git. Do not expose the app externally.
+
+Demonstration mode must continue working without an AIS key or data connection. Keep real vessel positions as a snapshot between loads; do not imply they move. Do not implement features from later sprints. Automated checks for the detailed collection rules are scheduled for Release R3; do not claim the Sprint 02 Playwright selection tests verify those rules.
 
 ## Secrets
 
