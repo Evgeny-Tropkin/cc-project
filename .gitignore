@@ -15,7 +15,7 @@ yarn-debug.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Environment variables
+# Environment variables and secrets (includes sea-radar/.env.local)
 .env*
 !.env.example
 
