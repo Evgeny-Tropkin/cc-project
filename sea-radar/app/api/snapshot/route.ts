@@ -12,6 +12,9 @@ const ERROR_MESSAGES: Record<ReaderErrorCode | "no_api_key", string> = {
 };
 
 function errorResponse(code: ReaderErrorCode | "no_api_key", attemptedAt: string) {
+  // Log only the fixed, allowlisted error code. Never log provider payloads or credentials.
+  console.warn("AISStream snapshot failed", { code });
+
   return NextResponse.json(
     {
       ok: false,
