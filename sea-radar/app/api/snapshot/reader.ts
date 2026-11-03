@@ -1,3 +1,4 @@
+import WebSocket from "ws";
 import { MAP_CONFIG } from "@/app/map-config";
 
 export const AISSTREAM_URL = "wss://stream.aisstream.io/v0/stream";
@@ -33,12 +34,26 @@ function isProviderError(value: unknown): boolean {
   return Object.hasOwn(message, "error") || message.type === "error";
 }
 
+function decodeMessage(data: unknown): string {
+  if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
+  if (ArrayBuffer.isView(data)) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
+  }
+  throw new TypeError("Unsupported AISStream frame data");
+}
+
+function createAisSocket(url: string): SnapshotSocket {
+  return new WebSocket(url, { perMessageDeflate: true }) as unknown as SnapshotSocket;
+}
+
 export function readFirstAisMessage(
   apiKey: string,
   signal: AbortSignal,
   dependencies: ReaderDependencies = {},
 ): Promise<ReaderResult> {
-  const createSocket = dependencies.createSocket ?? ((url) => new WebSocket(url));
+  const createSocket = dependencies.createSocket ?? createAisSocket;
   const now = dependencies.now ?? (() => new Date());
   const setTimer = dependencies.setTimer ?? setTimeout;
   const clearTimer = dependencies.clearTimer ?? clearTimeout;
@@ -47,6 +62,7 @@ export function readFirstAisMessage(
     let socket: SnapshotSocket | undefined;
     let settled = false;
     let subscribed = false;
+    let confirmationReceived = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
@@ -69,7 +85,7 @@ export function readFirstAisMessage(
     const onAbort = () => finish({ kind: "cancelled" });
 
     timer = setTimer(() => {
-      if (!subscribed) {
+      if (!subscribed || !confirmationReceived) {
         finish({ kind: "error", code: "connect_failed" });
         return;
       }
@@ -103,8 +119,28 @@ export function readFirstAisMessage(
       socket.addEventListener("message", (event) => {
         if (settled) return;
         try {
-          const raw = JSON.parse(String(event.data)) as unknown;
+          const raw = JSON.parse(decodeMessage(event.data)) as unknown;
           if (isProviderError(raw)) {
+            finish({ kind: "error", code: "provider_error" });
+            return;
+          }
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+          const message = raw as Record<string, unknown>;
+          if (message.MessageType === "SubscriptionConfirmation") {
+            const details = message.Message;
+            if (
+              !details ||
+              typeof details !== "object" ||
+              (details as Record<string, unknown>).CompressionEnabled !== true
+            ) {
+              finish({ kind: "error", code: "provider_error" });
+              return;
+            }
+            confirmationReceived = true;
+            return;
+          }
+          if (message.MessageType !== "PositionReport") return;
+          if (!confirmationReceived) {
             finish({ kind: "error", code: "provider_error" });
             return;
           }

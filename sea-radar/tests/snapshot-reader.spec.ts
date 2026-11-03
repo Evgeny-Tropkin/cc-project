@@ -66,8 +66,16 @@ test("subscribes on open and returns the first message unchanged", async () => {
   expect(subscription.FilterMessageTypes).toEqual(["PositionReport"]);
   expect(subscription.BoundingBoxes).toHaveLength(1);
 
-  const message = { MetaData: { MMSI: "123456789" }, Message: { PositionReport: {} } };
-  socket.receive(JSON.stringify(message));
+  socket.receive(JSON.stringify({
+    MessageType: "SubscriptionConfirmation",
+    Message: { CompressionEnabled: true },
+  }));
+  const message = {
+    MessageType: "PositionReport",
+    MetaData: { MMSI: "123456789" },
+    Message: { PositionReport: {} },
+  };
+  socket.receive(Buffer.from(JSON.stringify(message), "utf8"));
 
   await expect(promise).resolves.toEqual({
     kind: "received",
@@ -80,6 +88,10 @@ test("subscribes on open and returns the first message unchanged", async () => {
 test("returns raw null when the live subscribed socket has no message by the deadline", async () => {
   const { socket, promise, fireTimeout } = setupReader();
   socket.open();
+  socket.receive(JSON.stringify({
+    MessageType: "SubscriptionConfirmation",
+    Message: { CompressionEnabled: true },
+  }));
   fireTimeout();
 
   await expect(promise).resolves.toEqual({
