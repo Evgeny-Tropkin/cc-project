@@ -26,7 +26,7 @@ export type ReaderDiagnostic =
   | { event: "timeout"; stage: "before_open" | "awaiting_confirmation" | "awaiting_position" }
   | { event: "socket_error"; stage: "before_open" | "after_open"; networkCode: string }
   | { event: "socket_closed"; stage: "before_open" | "after_open"; closeCode: number }
-  | { event: "setup_failed" | "subscription_send_failed"; errorCode: string; errorName: string; failureKind: string; readyState: number }
+  | { event: "setup_failed" | "subscription_payload_failed" | "subscription_send_failed"; errorCode: string; errorName: string; failureKind: string; readyState: number }
   | { event: "provider_error_message" | "message_parse_failed" | "confirmation_rejected" };
 
 export interface ReaderDependencies {
@@ -166,14 +166,27 @@ export function readFirstAisMessage(
         if (settled) return;
         opened = true;
         diagnose({ event: "socket_open" });
+        let payload: string;
         try {
-          socket?.send(
-            JSON.stringify({
-              APIKey: apiKey,
-              BoundingBoxes: [MAP_CONFIG.bounds],
-              FilterMessageTypes: ["PositionReport"],
-            }),
-          );
+          payload = JSON.stringify({
+            APIKey: apiKey,
+            BoundingBoxes: [MAP_CONFIG.bounds],
+            FilterMessageTypes: ["PositionReport"],
+          });
+        } catch (error) {
+          diagnose({
+            event: "subscription_payload_failed",
+            errorCode: safeErrorCode(error),
+            errorName: safeErrorName(error),
+            failureKind: safeFailureKind(error),
+            readyState: socket?.readyState ?? -1,
+          });
+          finish({ kind: "error", code: "connect_failed" });
+          return;
+        }
+
+        try {
+          socket?.send(payload);
           subscribed = true;
           diagnose({ event: "subscription_sent" });
         } catch (error) {
