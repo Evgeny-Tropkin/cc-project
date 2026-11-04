@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  readFirstAisMessage,
+  readAisSnapshot,
   type SnapshotSocket,
 } from "../app/api/snapshot/reader";
 
@@ -45,9 +45,9 @@ function setupReader() {
   let fireTimeout: (() => void) | undefined;
   const controller = new AbortController();
   const diagnostics: unknown[] = [];
-  const promise = readFirstAisMessage("test-key", controller.signal, {
+  const promise = readAisSnapshot("test-key", controller.signal, {
     createSocket: () => socket as unknown as SnapshotSocket,
-    now: () => new Date("2026-01-02T03:04:05.000Z"),
+    now: () => "2026-01-02T03:04:05.000Z",
     setTimer: (callback) => {
       fireTimeout = callback;
       return 1 as unknown as ReturnType<typeof setTimeout>;
@@ -67,8 +67,8 @@ function setupReader() {
   };
 }
 
-test("subscribes on open and returns the first message unchanged", async () => {
-  const { socket, promise } = setupReader();
+test("subscribes on open and collects valid vessels", async () => {
+  const { socket, promise, fireTimeout } = setupReader();
   socket.open();
 
   const subscription = JSON.parse(socket.sent[0]);
@@ -82,20 +82,24 @@ test("subscribes on open and returns the first message unchanged", async () => {
   }));
   const message = {
     MessageType: "PositionReport",
-    MetaData: { MMSI: "123456789" },
-    Message: { PositionReport: {} },
+    MetaData: { MMSI: "123456789", ShipName: " Vessel ", time_utc: "2026-01-02 03:04:05.123456789 +0000 UTC" },
+    Message: { PositionReport: { Latitude: 51, Longitude: 1, Sog: 12, Cog: 90 } },
   };
-  socket.receive(Buffer.from(JSON.stringify(message), "utf8"));
+  socket.receive(JSON.stringify(message));
+  fireTimeout();
 
   await expect(promise).resolves.toEqual({
-    kind: "received",
-    raw: message,
+    kind: "success",
+    vessels: [{ id: "123456789", name: "Vessel", timestamp: "2026-01-02T03:04:05.123Z", lat: 51, lon: 1, speedKnots: 12, courseDeg: 90, source: "aisstream" }],
     collectedAt: "2026-01-02T03:04:05.000Z",
+    windowSeconds: 15,
+    truncated: false,
+    reason: "window_elapsed",
   });
   expect(socket.closeCalls).toBe(1);
 });
 
-test("returns raw null when the live subscribed socket has no message by the deadline", async () => {
+test("returns a successful empty snapshot when the window expires after subscription", async () => {
   const { socket, promise, fireTimeout } = setupReader();
   socket.open();
   socket.receive(JSON.stringify({
@@ -105,9 +109,12 @@ test("returns raw null when the live subscribed socket has no message by the dea
   fireTimeout();
 
   await expect(promise).resolves.toEqual({
-    kind: "empty",
-    raw: null,
+    kind: "success",
+    vessels: [],
     collectedAt: "2026-01-02T03:04:05.000Z",
+    windowSeconds: 15,
+    truncated: false,
+    reason: "window_elapsed",
   });
   expect(socket.closeCalls).toBe(1);
 });

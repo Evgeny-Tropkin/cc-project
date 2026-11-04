@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readFirstAisMessage, type ReaderErrorCode } from "./reader";
+import { createSnapshotSocket, readAisSnapshot, type ReaderErrorCode } from "./reader";
 
 export const runtime = "nodejs";
 
@@ -34,18 +34,24 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await readFirstAisMessage(apiKey, request.signal, {
+    const result = await readAisSnapshot(apiKey, request.signal, {
+      createSocket: createSnapshotSocket,
+      now: () => new Date().toISOString(),
       onDiagnostic: (diagnostic) => {
         // Diagnostics contain only allowlisted stages/codes, never provider data or credentials.
         console.info("AISStream snapshot diagnostic", diagnostic);
       },
     });
 
-    if (result.kind === "received" || result.kind === "empty") {
+    if (result.kind === "success") {
       return NextResponse.json({
         ok: true,
-        raw: result.raw,
+        vessels: result.vessels,
         collectedAt: result.collectedAt,
+        windowSeconds: result.windowSeconds,
+        count: result.vessels.length,
+        truncated: result.truncated,
+        reason: result.reason,
       });
     }
 
