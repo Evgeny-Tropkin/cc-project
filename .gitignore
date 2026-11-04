@@ -35,3 +35,5 @@ Thumbs.db
 .vscode/
 .idea/
 logs/
+# Keep the requested improvement report ignored (already covered by logs/).
+/logs/improvments.html
