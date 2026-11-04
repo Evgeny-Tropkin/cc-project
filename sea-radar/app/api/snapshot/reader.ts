@@ -21,11 +21,20 @@ export type SnapshotSocket = Pick<
   "readyState" | "send" | "close" | "addEventListener"
 >;
 
+export type ReaderDiagnostic =
+  | { event: "socket_created" | "socket_open" | "subscription_sent" | "confirmation_received" | "position_received" | "request_aborted" }
+  | { event: "timeout"; stage: "before_open" | "awaiting_confirmation" | "awaiting_position" }
+  | { event: "socket_error"; stage: "before_open" | "after_open"; networkCode: string }
+  | { event: "socket_closed"; stage: "before_open" | "after_open"; closeCode: number }
+  | { event: "setup_failed" | "subscription_send_failed"; errorCode: string; errorName: string; failureKind: string; readyState: number }
+  | { event: "provider_error_message" | "message_parse_failed" | "confirmation_rejected" };
+
 export interface ReaderDependencies {
   createSocket?: (url: string) => SnapshotSocket;
   now?: () => Date;
   setTimer?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+  onDiagnostic?: (diagnostic: ReaderDiagnostic) => void;
 }
 
 function isProviderError(value: unknown): boolean {
@@ -48,6 +57,43 @@ function createAisSocket(url: string): SnapshotSocket {
   return new WebSocket(url, { perMessageDeflate: true }) as unknown as SnapshotSocket;
 }
 
+const SAFE_NETWORK_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ECONNABORTED",
+  "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+function safeErrorCode(value: unknown): string {
+  if (!value || typeof value !== "object") return "unknown";
+  const code = (value as { code?: unknown }).code;
+  return typeof code === "string" && SAFE_NETWORK_CODES.has(code) ? code : "unknown";
+}
+
+function safeErrorName(value: unknown): string {
+  if (!(value instanceof Error)) return "unknown";
+  return value.name === "Error" || value.name === "TypeError" || value.name === "RangeError"
+    ? value.name
+    : "unknown";
+}
+
+function safeFailureKind(value: unknown): string {
+  if (!(value instanceof Error)) return "unknown";
+  if (value.message.startsWith("WebSocket is not open:")) return "socket_not_open";
+  if (value.message.includes("Cannot read properties of undefined") && value.message.includes("send")) {
+    return "sender_unavailable";
+  }
+  if (value.name === "TypeError") return "type_error";
+  return "other_error";
+}
+
 export function readFirstAisMessage(
   apiKey: string,
   signal: AbortSignal,
@@ -57,12 +103,20 @@ export function readFirstAisMessage(
   const now = dependencies.now ?? (() => new Date());
   const setTimer = dependencies.setTimer ?? setTimeout;
   const clearTimer = dependencies.clearTimer ?? clearTimeout;
+  const diagnose = (diagnostic: ReaderDiagnostic) => {
+    try {
+      dependencies.onDiagnostic?.(diagnostic);
+    } catch {
+      // Diagnostics must not affect stream handling.
+    }
+  };
 
   return new Promise((resolve) => {
     let socket: SnapshotSocket | undefined;
     let settled = false;
     let subscribed = false;
     let confirmationReceived = false;
+    let opened = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
@@ -82,9 +136,16 @@ export function readFirstAisMessage(
       resolve(result);
     };
 
-    const onAbort = () => finish({ kind: "cancelled" });
+    const onAbort = () => {
+      diagnose({ event: "request_aborted" });
+      finish({ kind: "cancelled" });
+    };
 
     timer = setTimer(() => {
+      diagnose({
+        event: "timeout",
+        stage: !opened ? "before_open" : !confirmationReceived ? "awaiting_confirmation" : "awaiting_position",
+      });
       if (!subscribed || !confirmationReceived) {
         finish({ kind: "error", code: "connect_failed" });
         return;
@@ -100,8 +161,11 @@ export function readFirstAisMessage(
 
     try {
       socket = createSocket(AISSTREAM_URL);
+      diagnose({ event: "socket_created" });
       socket.addEventListener("open", () => {
         if (settled) return;
+        opened = true;
+        diagnose({ event: "socket_open" });
         try {
           socket?.send(
             JSON.stringify({
@@ -111,7 +175,15 @@ export function readFirstAisMessage(
             }),
           );
           subscribed = true;
-        } catch {
+          diagnose({ event: "subscription_sent" });
+        } catch (error) {
+          diagnose({
+            event: "subscription_send_failed",
+            errorCode: safeErrorCode(error),
+            errorName: safeErrorName(error),
+            failureKind: safeFailureKind(error),
+            readyState: socket?.readyState ?? -1,
+          });
           finish({ kind: "error", code: "connect_failed" });
         }
       });
@@ -121,6 +193,7 @@ export function readFirstAisMessage(
         try {
           const raw = JSON.parse(decodeMessage(event.data)) as unknown;
           if (isProviderError(raw)) {
+            diagnose({ event: "provider_error_message" });
             finish({ kind: "error", code: "provider_error" });
             return;
           }
@@ -133,10 +206,12 @@ export function readFirstAisMessage(
               typeof details !== "object" ||
               (details as Record<string, unknown>).CompressionEnabled !== true
             ) {
+              diagnose({ event: "confirmation_rejected" });
               finish({ kind: "error", code: "provider_error" });
               return;
             }
             confirmationReceived = true;
+            diagnose({ event: "confirmation_received" });
             return;
           }
           if (message.MessageType !== "PositionReport") return;
@@ -144,28 +219,43 @@ export function readFirstAisMessage(
             finish({ kind: "error", code: "provider_error" });
             return;
           }
+          diagnose({ event: "position_received" });
           finish({ kind: "received", raw, collectedAt: now().toISOString() });
         } catch {
+          diagnose({ event: "message_parse_failed" });
           finish({ kind: "error", code: "provider_error" });
         }
       });
 
-      socket.addEventListener("error", () => {
+      socket.addEventListener("error", (event) => {
+        const stage = opened ? "after_open" : "before_open";
+        const error = event.error;
+        diagnose({ event: "socket_error", stage, networkCode: safeErrorCode(error) });
         finish({
           kind: "error",
           code: subscribed ? "provider_error" : "connect_failed",
         });
       });
 
-      socket.addEventListener("close", () => {
+      socket.addEventListener("close", (event) => {
         if (!settled) {
+          const stage = opened ? "after_open" : "before_open";
+          const closeCode = typeof event.code === "number" ? event.code : 0;
+          diagnose({ event: "socket_closed", stage, closeCode });
           finish({
             kind: "error",
             code: subscribed ? "disconnected" : "connect_failed",
           });
         }
       });
-    } catch {
+    } catch (error) {
+      diagnose({
+        event: "setup_failed",
+        errorCode: safeErrorCode(error),
+        errorName: safeErrorName(error),
+        failureKind: safeFailureKind(error),
+        readyState: socket?.readyState ?? -1,
+      });
       finish({ kind: "error", code: "connect_failed" });
     }
   });

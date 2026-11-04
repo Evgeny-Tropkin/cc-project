@@ -8,8 +8,10 @@ class FakeSocket extends EventTarget {
   readyState = 0;
   sent: string[] = [];
   closeCalls = 0;
+  sendFailure?: Error;
 
   send(data: string) {
+    if (this.sendFailure) throw this.sendFailure;
     this.sent.push(data);
   }
 
@@ -31,12 +33,18 @@ class FakeSocket extends EventTarget {
     this.readyState = 3;
     this.dispatchEvent(new Event("close"));
   }
+
+  fail(code: string, message: string) {
+    const event = Object.assign(new Event("error"), { error: { code, message } });
+    this.dispatchEvent(event);
+  }
 }
 
 function setupReader() {
   const socket = new FakeSocket();
   let fireTimeout: (() => void) | undefined;
   const controller = new AbortController();
+  const diagnostics: unknown[] = [];
   const promise = readFirstAisMessage("test-key", controller.signal, {
     createSocket: () => socket as unknown as SnapshotSocket,
     now: () => new Date("2026-01-02T03:04:05.000Z"),
@@ -45,9 +53,11 @@ function setupReader() {
       return 1 as unknown as ReturnType<typeof setTimeout>;
     },
     clearTimer: () => undefined,
+    onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
   });
   return {
     socket,
+    diagnostics,
     controller,
     promise,
     fireTimeout: () => {
@@ -106,6 +116,35 @@ test("returns connect_failed when the connection never opens before the deadline
   const { promise, fireTimeout } = setupReader();
   fireTimeout();
   await expect(promise).resolves.toEqual({ kind: "error", code: "connect_failed" });
+});
+
+test("reports safe socket state when sending the subscription throws", async () => {
+  const { socket, promise, diagnostics } = setupReader();
+  socket.sendFailure = new TypeError("private error detail");
+  socket.open();
+
+  await expect(promise).resolves.toEqual({ kind: "error", code: "connect_failed" });
+  expect(diagnostics).toContainEqual({
+    event: "subscription_send_failed",
+    errorCode: "unknown",
+    errorName: "TypeError",
+    failureKind: "type_error",
+    readyState: 1,
+  });
+  expect(JSON.stringify(diagnostics)).not.toContain("private error detail");
+});
+
+test("logs only a safe network code for an error before the socket opens", async () => {
+  const { socket, promise, diagnostics } = setupReader();
+  socket.fail("ENOTFOUND", "private detail must not be logged");
+
+  await expect(promise).resolves.toEqual({ kind: "error", code: "connect_failed" });
+  expect(diagnostics).toContainEqual({
+    event: "socket_error",
+    stage: "before_open",
+    networkCode: "ENOTFOUND",
+  });
+  expect(JSON.stringify(diagnostics)).not.toContain("private detail");
 });
 
 test("does not return provider error messages as successful raw data", async () => {

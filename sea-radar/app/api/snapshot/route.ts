@@ -34,7 +34,12 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await readFirstAisMessage(apiKey, request.signal);
+    const result = await readFirstAisMessage(apiKey, request.signal, {
+      onDiagnostic: (diagnostic) => {
+        // Diagnostics contain only allowlisted stages/codes, never provider data or credentials.
+        console.info("AISStream snapshot diagnostic", diagnostic);
+      },
+    });
 
     if (result.kind === "received" || result.kind === "empty") {
       return NextResponse.json({
