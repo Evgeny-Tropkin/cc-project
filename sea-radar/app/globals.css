@@ -104,3 +104,28 @@ body {
   background: #4b5563;
   box-shadow: 0 0 0 2px #263238;
 }
+
+.snapshot-button {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: #145b75;
+  color: #fff;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+  font: inherit;
+  cursor: pointer;
+}
+
+.snapshot-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.snapshot-message {
+  max-width: 320px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+  font-size: 14px;
+}
