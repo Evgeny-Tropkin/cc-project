@@ -19,7 +19,10 @@ Run commands from this directory (`sea-radar`):
 - `npm run dev` — start the development server at `http://localhost:3000` (loopback only)
 - `npm run build` — production build
 - `npm run start` — serve the production build
-- `npm run test` — run Playwright browser tests (install Chromium once with `npx playwright install chromium`)
+- `npm run test` — run all Playwright tests (Node and browser projects) and generate the HTML report
+- `npm run test:node` — run only the Node project
+- `npx playwright show-report` — open the latest HTML report in a browser
+- Install Chromium once if needed: `npx playwright install chromium`
 
 Playwright Test is the only test runner; do not add another test framework.
 
