@@ -24,8 +24,9 @@ test("selecting a vessel opens its card and selecting it again keeps it open", a
 });
 
 test("loads an AIS snapshot, replaces demo vessels, and supports selecting a real vessel", async ({ page }) => {
+  let releaseSnapshot: (() => void) | undefined;
   await page.route("/api/snapshot", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise<void>((resolve) => { releaseSnapshot = resolve; });
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -47,6 +48,8 @@ test("loads an AIS snapshot, replaces demo vessels, and supports selecting a rea
   await expect(page.getByTestId("data-source")).toHaveText("Загрузка…");
   await expect(button).toBeDisabled();
   await expect(page.getByRole("region", { name: "Данные судна" })).toHaveCount(0);
+  if (!releaseSnapshot) throw new Error("Snapshot request did not reach the route handler");
+  releaseSnapshot();
   await expect(page.locator(".leaflet-marker-icon[data-vessel-id]")).toHaveCount(1);
   await expect(page.locator(".leaflet-marker-icon[data-vessel-id]")).toHaveAttribute("data-vessel-id", "123456789");
   await expect(page.getByTestId("data-source")).toHaveText("AISStream · снимок за 15 с · получен 03:04:10 UTC · судов: 1 · выборка неполная");

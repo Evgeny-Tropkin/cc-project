@@ -123,7 +123,7 @@ export const collectorCases = {
     syntheticReport(538011719, "2026-01-01 12:00:00 +0000 UTC", 51.2, 1.7),
   ],
   repeatedVessel100Reports: Array.from({ length: 100 }, (_, index) =>
-    syntheticReport(538011719, `2026-11-04 17:03:${String(index).padStart(2, "0")} +0000 UTC`, 51.01659, 1.42598),
+    syntheticReport(538011719, `2026-11-04 17:${String(3 + Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")} +0000 UTC`, 51.01659, 1.42598),
   ),
   /** 100 unique vessels followed by one extra report for the limit boundary. */
   limitBoundary101: Array.from({ length: 101 }, (_, index) =>

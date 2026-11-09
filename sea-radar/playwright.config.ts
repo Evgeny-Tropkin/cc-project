@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: "**/*.node.spec.ts",
   use: {
     ...devices["Desktop Chrome"],
     baseURL: "http://localhost:3000",
