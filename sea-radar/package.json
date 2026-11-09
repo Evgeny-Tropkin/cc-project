@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:node": "playwright test --config=playwright.node.config.ts"
   },
   "dependencies": {
     "@types/ws": "^8.18.2",
