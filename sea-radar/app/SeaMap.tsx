@@ -10,11 +10,13 @@ const DEMO_TICK_MS = 2000;
 const SNAPSHOT_WINDOW_SECONDS = 15;
 
 type MovingVessel = { vessel: Vessel; routeIndex: number; marker: Marker; tooltip: HTMLDivElement };
-type SnapshotState = "idle-demo" | "loading" | "success" | "empty" | "error";
+type SnapshotState = "idle-demo" | "success";
+type AttemptState = { kind: "loading" } | { kind: "result"; text: string } | null;
 type SnapshotResponse = {
   ok: boolean;
   vessels?: Vessel[];
   collectedAt?: string;
+  attemptedAt?: string;
   count?: number;
   truncated?: boolean;
   error?: { message?: string };
@@ -61,7 +63,7 @@ export default function SeaMap() {
   const [snapshotCount, setSnapshotCount] = useState(0);
   const [snapshotTime, setSnapshotTime] = useState<string | null>(null);
   const [snapshotTruncated, setSnapshotTruncated] = useState(false);
-  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const [attemptState, setAttemptState] = useState<AttemptState>(null);
 
   useEffect(() => {
     let map: LeafletMap | undefined;
@@ -148,48 +150,38 @@ export default function SeaMap() {
   }, []);
 
   const loadSnapshot = async () => {
-    if (snapshotState === "loading") return;
-    setSnapshotState("loading");
-    setSnapshotError(null);
-    setSnapshotCount(0);
-    setSnapshotTime(null);
-    setSnapshotTruncated(false);
-    setSelectedVessel(null);
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    for (const moving of demoVesselsRef.current) moving.marker.remove();
-    demoVesselsRef.current = [];
-    for (const marker of realMarkersRef.current) marker.remove();
-    realMarkersRef.current = [];
+    if (attemptState?.kind === "loading") return;
+    setAttemptState({ kind: "loading" });
 
     try {
       const response = await fetch("/api/snapshot");
-      const result = await response.json() as SnapshotResponse;
+      let result: SnapshotResponse;
+      try {
+        result = await response.json() as SnapshotResponse;
+      } catch {
+        setAttemptState({ kind: "result", text: "Попытка: не удалось получить данные: Нет ответа сервера" });
+        return;
+      }
+
       if (!response.ok || !result.ok) {
-        setSnapshotError(result.error?.message ?? "Внутренняя ошибка сервера");
-        setSnapshotState("error");
+        const attemptedAt = typeof result.attemptedAt === "string" ? formatTime(result.attemptedAt) : "";
+        const message = result.error?.message ?? "Внутренняя ошибка сервера";
+        setAttemptState({ kind: "result", text: `Попытка${attemptedAt ? ` ${attemptedAt}` : ""}: не удалось получить данные: ${message}` });
         return;
       }
 
       const vessels = Array.isArray(result.vessels) ? result.vessels : [];
       const collectedAt = typeof result.collectedAt === "string" ? result.collectedAt : "";
-      setSnapshotCount(typeof result.count === "number" ? result.count : vessels.length);
-      setSnapshotTime(collectedAt);
-      setSnapshotTruncated(result.truncated === true);
       if (vessels.length === 0) {
-        setSnapshotState("empty");
+        const collectedTime = formatTime(collectedAt);
+        setAttemptState({ kind: "result", text: `Попытка ${collectedTime}: за время сбора позиции не получены` });
         return;
       }
 
       const L = leafletRef.current;
       const map = mapRef.current;
       if (!L || !map) throw new Error("map_unavailable");
-      if (!hasCenteredRealSnapshotRef.current) {
-        map.setView(MAP_CONFIG.center, MAP_CONFIG.zoom);
-        hasCenteredRealSnapshotRef.current = true;
-      }
+      const newMarkers: Marker[] = [];
       for (const vessel of vessels) {
         const marker = L.marker([vessel.lat, vessel.lon], { icon: vesselIcon(L, vessel.courseDeg) }).addTo(map);
         const tooltip = document.createElement("div");
@@ -201,33 +193,48 @@ export default function SeaMap() {
         marker.getElement()?.setAttribute("data-vessel-id", vessel.id);
         marker.getElement()?.setAttribute("data-icon", vessel.courseDeg === null ? "neutral" : "course");
         marker.on("click", () => setSelectedVessel({ ...vessel }));
-        realMarkersRef.current.push(marker);
+        newMarkers.push(marker);
       }
+
+      if (!hasCenteredRealSnapshotRef.current) {
+        map.setView(MAP_CONFIG.center, MAP_CONFIG.zoom);
+        hasCenteredRealSnapshotRef.current = true;
+      }
+      for (const moving of demoVesselsRef.current) moving.marker.remove();
+      demoVesselsRef.current = [];
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      for (const marker of realMarkersRef.current) marker.remove();
+      realMarkersRef.current = newMarkers;
+      const selectedId = selectedVessel?.id;
+      const replacementSelection = selectedId ? vessels.find((vessel) => vessel.id === selectedId) : undefined;
+      setSelectedVessel(replacementSelection ? { ...replacementSelection } : null);
+      setSnapshotCount(typeof result.count === "number" ? result.count : vessels.length);
+      setSnapshotTime(collectedAt);
+      setSnapshotTruncated(result.truncated === true);
       setSnapshotState("success");
+      setAttemptState({ kind: "result", text: `Попытка ${formatTime(collectedAt)}: получено судов: ${typeof result.count === "number" ? result.count : vessels.length}` });
     } catch {
-      setSnapshotError("Внутренняя ошибка сервера");
-      setSnapshotState("error");
+      setAttemptState({ kind: "result", text: "Попытка: не удалось получить данные: Нет ответа сервера" });
     }
   };
 
-  const sourceLabel = snapshotState === "loading"
-    ? "Загрузка…"
-    : snapshotState === "error"
-      ? "Данных на карте нет"
-      : snapshotState === "idle-demo"
-        ? "Демонстрационные данные"
-        : `AISStream · снимок за ${SNAPSHOT_WINDOW_SECONDS} с · получен ${formatTime(snapshotTime ?? "")} · судов: ${snapshotState === "empty" ? 0 : snapshotCount} · выборка неполная${snapshotTruncated ? " · остановлено на лимите 100" : ""}`;
+  const sourceLabel = snapshotState === "idle-demo"
+    ? "Демонстрационные данные"
+    : `AISStream · снимок за ${SNAPSHOT_WINDOW_SECONDS} с · получен ${formatTime(snapshotTime ?? "")} · судов: ${snapshotCount} · выборка неполная${snapshotTruncated ? " · остановлено на лимите 100" : ""}`;
 
   return (
     <div className="map-shell">
       <div ref={containerRef} className="sea-map" aria-label="Карта пролива Дувр" />
       <div className="map-panel">
-        <div className="data-source" data-testid="data-source">{sourceLabel}</div>
-        <button className="snapshot-button" type="button" onClick={loadSnapshot} disabled={!mapReady || snapshotState === "loading"}>
+        <button className="snapshot-button" type="button" onClick={loadSnapshot} disabled={!mapReady || attemptState?.kind === "loading"}>
           Загрузить настоящие позиции
         </button>
-        {snapshotState === "empty" && <div className="snapshot-message" role="status">За время сбора позиции не получены</div>}
-        {snapshotState === "error" && <div className="snapshot-message" role="alert">Не удалось получить данные: {snapshotError}</div>}
+        <div className="data-source" data-testid="data-source">{sourceLabel}</div>
+        {attemptState && <div className="snapshot-message" role="status" data-testid="attempt-result">{attemptState.kind === "loading" ? "Загрузка…" : attemptState.text}</div>}
+        <div className="snapshot-hint">После обновления страницы снова показываются демонстрационные данные</div>
         {selectedVessel && (
           <section className="vessel-card" aria-label="Данные судна">
             <div><span>Идентификатор:</span> {selectedVessel.id}</div>

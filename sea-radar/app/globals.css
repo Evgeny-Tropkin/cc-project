@@ -121,7 +121,8 @@ body {
   cursor: wait;
 }
 
-.snapshot-message {
+.snapshot-message,
+.snapshot-hint {
   max-width: 320px;
   padding: 8px 12px;
   border-radius: 4px;

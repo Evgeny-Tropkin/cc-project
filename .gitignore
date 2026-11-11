@@ -37,3 +37,4 @@ Thumbs.db
 logs/
 # Keep the requested improvement report ignored (already covered by logs/).
 /logs/improvments.html
+_tmp/R3b-prompts.md
